@@ -1,0 +1,104 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    overscroll-behavior: none;
+  }
+
+  body {
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+      Helvetica, Arial, sans-serif;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  code,
+  pre,
+  kbd,
+  .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco,
+      Consolas, monospace;
+  }
+}
+
+/* Hide scrollbars cleanly on horizontal pill strips */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Hairline unobtrusive custom scrollbars */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.24);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.48);
+}
+
+/* Refined, ultra-subtle chat canvas backgrounds */
+.aurora-chat-bg-light {
+  background-color: #f4f6fa;
+  background-image: radial-gradient(rgba(15, 23, 42, 0.045) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.aurora-chat-bg-dark {
+  background-color: #0b1120;
+  background-image: radial-gradient(rgba(148, 163, 184, 0.065) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.aurora-chat-glow-light {
+  background: radial-gradient(circle at 12% 18%, rgba(99, 102, 241, 0.08), transparent 46%),
+    radial-gradient(circle at 88% 82%, rgba(14, 165, 233, 0.07), transparent 46%),
+    #f8fafc;
+}
+
+.aurora-chat-glow-dark {
+  background: radial-gradient(circle at 12% 18%, rgba(99, 102, 241, 0.12), transparent 46%),
+    radial-gradient(circle at 88% 82%, rgba(14, 165, 233, 0.09), transparent 46%),
+    #0b1120;
+}
+
+/* Smooth typing indicator bounce */
+@keyframes auroraBounce {
+  0%, 80%, 100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  40% {
+    transform: translateY(-3.5px);
+    opacity: 1;
+  }
+}
+
+.aurora-dot-1 {
+  animation: auroraBounce 1.2s infinite ease-in-out;
+}
+.aurora-dot-2 {
+  animation: auroraBounce 1.2s infinite ease-in-out 0.15s;
+}
+.aurora-dot-3 {
+  animation: auroraBounce 1.2s infinite ease-in-out 0.3s;
+}

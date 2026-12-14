@@ -1,0 +1,25 @@
+{
+  "short_name": "Aurora",
+  "name": "Aurora Messenger",
+  "description": "End-to-end encrypted real-time messaging, voice & video calling, and stories.",
+  "icons": [
+    {
+      "src": "aurora-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "aurora-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#4f46e5",
+  "background_color": "#0b1120"
+}
