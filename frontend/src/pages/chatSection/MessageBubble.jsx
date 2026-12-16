@@ -24,7 +24,16 @@ import {
   FaTrash,
   FaVideo,
 } from "react-icons/fa";
-import { LuEllipsis, LuReply, LuSmile } from "react-icons/lu";
+import {
+  LuCamera,
+  LuClock,
+  LuEllipsis,
+  LuInfo,
+  LuReply,
+  LuSmile,
+  LuUserMinus,
+  LuUserPlus,
+} from "react-icons/lu";
 import useOutsideclick from "../../hooks/useOutsideclick";
 import EmojiPicker from "emoji-picker-react";
 import { RxCross2 } from "react-icons/rx";
@@ -264,6 +273,42 @@ const MessageBubble = ({
   });
 
   if (!message) return null;
+
+  // Centered system event notice (group member added/removed/left, group photo/name, disappearing messages)
+  if (message.contentType === "system") {
+    const txt = message.content || "";
+    const lower = txt.toLowerCase();
+    let SysIcon = LuInfo;
+    let iconColor = isDark ? "text-slate-400" : "text-slate-500";
+    if (lower.includes("disappearing")) {
+      SysIcon = LuClock;
+      iconColor = "text-amber-400";
+    } else if (lower.includes("added")) {
+      SysIcon = LuUserPlus;
+      iconColor = "text-emerald-400";
+    } else if (lower.includes("removed") || lower.includes("left the group")) {
+      SysIcon = LuUserMinus;
+      iconColor = "text-rose-400";
+    } else if (lower.includes("group photo")) {
+      SysIcon = LuCamera;
+      iconColor = "text-indigo-400";
+    }
+
+    return (
+      <div className="flex justify-center my-2.5 px-4 select-none">
+        <div
+          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11.5px] font-medium border max-w-[85%] text-center ${
+            isDark
+              ? "bg-slate-900/80 border-slate-800/90 text-slate-300"
+              : "bg-white/90 border-slate-200/90 text-slate-600 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+          }`}
+        >
+          <SysIcon className={`w-3.5 h-3.5 shrink-0 ${iconColor}`} />
+          <span className="leading-snug">{txt}</span>
+        </div>
+      </div>
+    );
+  }
 
   const renderHighlightedText = (text) => {
     if (!text) return text;

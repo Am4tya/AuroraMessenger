@@ -25,6 +25,7 @@ import {
   LuVideo,
 } from "react-icons/lu";
 import AuroraLogo from "../../components/AuroraLogo";
+import AvatarCropModal from "../../components/AvatarCropModal";
 import Spinner from "../../utils/Spinner";
 import countries from "../../utils/countriles";
 import useUserStore from "../../store/useUserStore";
@@ -83,6 +84,7 @@ const Login = () => {
   const [signupAvatar, setSignupAvatar] = useState(AVATARS_BY_GENDER.male[0]);
   const [signupAvatarPreview, setSignupAvatarPreview] = useState(null);
   const [signupAvatarFile, setSignupAvatarFile] = useState(null);
+  const [pendingSignupCropFile, setPendingSignupCropFile] = useState(null);
   const [signupAgreed, setSignupAgreed] = useState(true);
 
   // Shared country dropdown state
@@ -462,8 +464,22 @@ const Login = () => {
   const handleAvatarUpload = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setSignupAvatarFile(file);
-    setSignupAvatarPreview(URL.createObjectURL(file));
+    if (!file.type.startsWith("image/")) {
+      toast.warning("Please select an image file");
+      e.target.value = "";
+      return;
+    }
+    setPendingSignupCropFile(file);
+    e.target.value = "";
+  };
+
+  const handleApplySignupCrop = (croppedFile, croppedUrl) => {
+    if (signupAvatarPreview && signupAvatarPreview.startsWith("blob:")) {
+      URL.revokeObjectURL(signupAvatarPreview);
+    }
+    setSignupAvatarFile(croppedFile);
+    setSignupAvatarPreview(croppedUrl);
+    setPendingSignupCropFile(null);
   };
 
   const inputBase = `w-full px-3.5 py-2.5 rounded-xl border text-[13.5px] transition focus:outline-none ${
@@ -1320,6 +1336,15 @@ const Login = () => {
           )}
         </motion.div>
       </div>
+
+      {pendingSignupCropFile && (
+        <AvatarCropModal
+          file={pendingSignupCropFile}
+          isDark={isDark}
+          onCancel={() => setPendingSignupCropFile(null)}
+          onConfirm={handleApplySignupCrop}
+        />
+      )}
     </div>
   );
 };

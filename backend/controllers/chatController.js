@@ -35,6 +35,42 @@ const emitToConversationParticipants = (
   });
 };
 
+// Persist and broadcast a centered chat timeline system notice (e.g. member added/removed, disappearing timer)
+const createAndEmitSystemMessage = async (
+  req,
+  conversation,
+  actorUserId,
+  text,
+) => {
+  if (!conversation?._id || !actorUserId || !text) return null;
+  try {
+    const sysMsg = new Message({
+      conversation: conversation._id,
+      sender: actorUserId,
+      receiver: null,
+      content: text,
+      contentType: "system",
+      isEncrypted: false,
+      messageStatus: "read",
+    });
+    await sysMsg.save();
+
+    await Conversation.findByIdAndUpdate(conversation._id, {
+      $set: { lastMessage: sysMsg._id },
+    });
+
+    const populated = await Message.findById(sysMsg._id)
+      .populate("sender", "username profilePicture")
+      .lean();
+
+    emitToConversationParticipants(req, conversation, "receive_message", populated);
+    return populated;
+  } catch (err) {
+    console.warn("Could not create system message:", err.message);
+    return null;
+  }
+};
+
 exports.sendMessage = async (req, res) => {
   try {
     const senderId = req.user.userId;
@@ -389,6 +425,10 @@ exports.updateGroup = async (req, res) => {
       (a) => a.toString() === userId.toString(),
     );
 
+    const actorUser = await User.findById(userId).select("username").lean();
+    const actorName = actorUser?.username || "Someone";
+    const systemNotices = [];
+
     if (action === "leave") {
       group.participants = group.participants.filter(
         (p) => p.toString() !== userId.toString(),
@@ -400,6 +440,7 @@ exports.updateGroup = async (req, res) => {
         group.admins.push(group.participants[0]);
       }
       await group.save();
+      systemNotices.push(`${actorName} left the group`);
     } else if (action === "add_members") {
       if (!isAdmin) return response(res, 403, "Only group admins can add members");
       const toAdd = Array.isArray(memberIds)
@@ -407,11 +448,38 @@ exports.updateGroup = async (req, res) => {
         : memberId
           ? [memberId]
           : [];
-      toAdd.forEach((id) => group.participants.addToSet(id));
+      const existingBefore = new Set(group.participants.map((p) => p.toString()));
+      const newlyAddedIds = toAdd
+        .map(String)
+        .filter((id) => id && !existingBefore.has(id));
+      newlyAddedIds.forEach((id) => group.participants.addToSet(id));
       await group.save();
+
+      if (newlyAddedIds.length > 0) {
+        const addedUsers = await User.find({ _id: { $in: newlyAddedIds } })
+          .select("username")
+          .lean();
+        const names = addedUsers.map((u) => u.username).filter(Boolean);
+        if (names.length === 1) {
+          systemNotices.push(`${actorName} added ${names[0]} to the group`);
+        } else if (names.length === 2) {
+          systemNotices.push(
+            `${actorName} added ${names[0]} and ${names[1]} to the group`,
+          );
+        } else if (names.length > 2) {
+          systemNotices.push(
+            `${actorName} added ${names[0]} and ${names.length - 1} others to the group`,
+          );
+        } else {
+          systemNotices.push(`${actorName} added new members to the group`);
+        }
+      }
     } else if (action === "remove_member") {
       if (!isAdmin)
         return response(res, 403, "Only group admins can remove members");
+      const removedUser = await User.findById(memberId)
+        .select("username")
+        .lean();
       group.participants = group.participants.filter(
         (p) => p.toString() !== String(memberId),
       );
@@ -419,10 +487,19 @@ exports.updateGroup = async (req, res) => {
         (a) => a.toString() !== String(memberId),
       );
       await group.save();
+      systemNotices.push(
+        `${actorName} removed ${removedUser?.username || "a member"} from the group`,
+      );
     } else {
       if (!isAdmin)
         return response(res, 403, "Only group admins can edit group details");
-      if (groupName?.trim()) group.groupName = groupName.trim();
+      const prevName = group.groupName;
+      if (groupName?.trim() && groupName.trim() !== prevName) {
+        group.groupName = groupName.trim();
+        systemNotices.push(
+          `${actorName} changed the group name to "${group.groupName}"`,
+        );
+      }
       if (groupDescription !== undefined) {
         group.groupDescription = groupDescription.trim();
       }
@@ -430,6 +507,7 @@ exports.updateGroup = async (req, res) => {
         const uploadResult = await uploadFileToCloudinary(req.file);
         if (uploadResult?.secure_url) {
           group.groupAvatar = uploadResult.secure_url;
+          systemNotices.push(`${actorName} updated the group photo`);
         }
       }
       await group.save();
@@ -449,6 +527,10 @@ exports.updateGroup = async (req, res) => {
       "group_updated",
       populatedGroup,
     );
+
+    for (const notice of systemNotices) {
+      await createAndEmitSystemMessage(req, populatedGroup, userId, notice);
+    }
 
     return response(res, 200, "Group updated successfully", populatedGroup);
   } catch (error) {
@@ -600,6 +682,17 @@ exports.updateDisappearingTimer = async (req, res) => {
       conversationId: conversation._id,
       disappearingDuration: parsedDuration,
     });
+
+    const actorUser = await User.findById(userId).select("username").lean();
+    const actorName = actorUser?.username || "Someone";
+    const disappearingText =
+      parsedDuration === 86400
+        ? `${actorName} turned on disappearing messages (24 hours)`
+        : parsedDuration === 604800
+          ? `${actorName} turned on disappearing messages (7 days)`
+          : `${actorName} turned off disappearing messages`;
+
+    await createAndEmitSystemMessage(req, conversation, userId, disappearingText);
 
     return response(res, 200, "Disappearing messages timer updated", {
       conversationId: conversation._id,

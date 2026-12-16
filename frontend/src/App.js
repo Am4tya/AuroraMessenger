@@ -11,6 +11,7 @@ import Calls from "./pages/CallsSection/Calls";
 import AuroraAi from "./pages/AiSection/AuroraAi";
 import Setting from "./pages/SettingSection/Setting";
 import VideoCallManager from "./pages/VideoCall/VideoCallManager";
+import GroupCallModal from "./pages/VideoCall/GroupCallModal";
 import StatusPreview from "./pages/StatusSection/StatusPreview";
 import CookieNotice from "./components/CookieNotice";
 import useUserStore from "./store/useUserStore";
@@ -128,6 +129,7 @@ function App() {
         </Routes>
       </Router>
       {user?._id && activeSocket && <VideoCallManager socket={activeSocket} />}
+      {user?._id && activeSocket && <GroupCallModal socket={activeSocket} />}
       {activeStoryContact && (
         <StatusPreview
           contact={activeStoryContact}

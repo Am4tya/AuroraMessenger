@@ -36,6 +36,7 @@ const messageSchema = new mongoose.Schema(
         "contact",
         "sticker",
         "call",
+        "system",
       ],
     },
     callLog: {

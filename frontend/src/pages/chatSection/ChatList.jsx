@@ -166,6 +166,10 @@ const ChatList = ({ contacts = [] }) => {
           }: `
         : "";
 
+    if (lastMsg.contentType === "system") {
+      return <span className="italic opacity-80">{lastMsg.content}</span>;
+    }
+
     if (lastMsg.isViewOnce) {
       const label = lastMsg.contentType === "video" ? "View once video" : "View once photo";
       return (

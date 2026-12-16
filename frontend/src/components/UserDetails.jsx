@@ -18,7 +18,9 @@ import {
   FaUpload,
 } from "react-icons/fa";
 import { MdCancel } from "react-icons/md";
+import { LuCrop } from "react-icons/lu";
 import EmojiPicker from "emoji-picker-react";
+import AvatarCropModal from "./AvatarCropModal";
 
 const PRESET_AVATARS = {
   male: [
@@ -84,6 +86,8 @@ const UserDetails = () => {
   const [profilePicture, setProfilePicture] = useState(null); // File upload
   const [selectedIconUrl, setSelectedIconUrl] = useState(null); // Preset/random avatar URL
   const [preview, setPreview] = useState(null);
+  const [rawUploadFile, setRawUploadFile] = useState(null); // Original uncropped photo for re-cropping
+  const [pendingCropFile, setPendingCropFile] = useState(null);
 
   const [showIconStudio, setShowIconStudio] = useState(false);
   const [iconTab, setIconTab] = useState("male"); // male | female | fun
@@ -121,14 +125,26 @@ const UserDetails = () => {
   const handleImageChange = (e) => {
     const file = e.target.files?.[0];
     if (file) {
-      if (preview && preview.startsWith("blob:")) {
-        URL.revokeObjectURL(preview);
+      if (!file.type.startsWith("image/")) {
+        toast.warning("Please select an image file (JPG, PNG, WebP)");
+        e.target.value = "";
+        return;
       }
-      setProfilePicture(file);
-      setSelectedIconUrl(null);
-      setPreview(URL.createObjectURL(file));
+      setRawUploadFile(file);
+      setPendingCropFile(file);
       e.target.value = "";
     }
+  };
+
+  const handleApplyCrop = (croppedFile, croppedUrl) => {
+    if (preview && preview.startsWith("blob:")) {
+      URL.revokeObjectURL(preview);
+    }
+    setProfilePicture(croppedFile);
+    setSelectedIconUrl(null);
+    setPreview(croppedUrl);
+    setPendingCropFile(null);
+    setShowIconStudio(false);
   };
 
   const handlePickIcon = (url) => {
@@ -136,6 +152,7 @@ const UserDetails = () => {
       URL.revokeObjectURL(preview);
     }
     setProfilePicture(null);
+    setRawUploadFile(null);
     setSelectedIconUrl(url);
     setPreview(url);
   };
@@ -145,6 +162,8 @@ const UserDetails = () => {
       URL.revokeObjectURL(preview);
     }
     setProfilePicture(null);
+    setRawUploadFile(null);
+    setPendingCropFile(null);
     setSelectedIconUrl(null);
     setPreview(null);
   };
@@ -181,6 +200,8 @@ const UserDetails = () => {
         setUser(updated.data);
       }
       setProfilePicture(null);
+      setRawUploadFile(null);
+      setPendingCropFile(null);
       setSelectedIconUrl(null);
       setPreview(null);
       if (field === "profile") {
@@ -305,14 +326,14 @@ const UserDetails = () => {
               </button>
             </div>
 
-            {/* Save / Discard Bar when a new icon or photo is selected */}
+            {/* Save / Re-crop / Discard Bar when a new icon or photo is selected */}
             {preview && (
-              <div className="flex justify-center gap-2.5 mt-3">
+              <div className="flex flex-wrap justify-center gap-2 mt-3">
                 <button
                   type="button"
                   onClick={() => handleSave("profile")}
                   disabled={loading}
-                  className="bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white px-4 py-1.5 rounded-xl text-xs font-semibold shadow-md shadow-indigo-500/20 disabled:opacity-50"
+                  className="bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-1.5 rounded-xl text-xs font-semibold shadow-sm disabled:opacity-50 transition"
                 >
                   {loading
                     ? "Saving..."
@@ -320,10 +341,24 @@ const UserDetails = () => {
                       ? "Save Photo"
                       : "Save Avatar"}
                 </button>
+                {rawUploadFile && (
+                  <button
+                    type="button"
+                    onClick={() => setPendingCropFile(rawUploadFile)}
+                    className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                      isDark
+                        ? "bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
+                        : "bg-white border-slate-200 text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <LuCrop className="w-3.5 h-3.5" />
+                    Re-crop
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleDiscardAvatar}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold ${
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition ${
                     isDark
                       ? "bg-slate-800 text-slate-300 hover:bg-slate-700"
                       : "bg-slate-100 text-slate-600 hover:bg-slate-200"
@@ -621,6 +656,16 @@ const UserDetails = () => {
           )}
         </div>
       </motion.div>
+
+      {/* Interactive Circular Profile Photo Cropper */}
+      {pendingCropFile && (
+        <AvatarCropModal
+          file={pendingCropFile}
+          isDark={isDark}
+          onCancel={() => setPendingCropFile(null)}
+          onConfirm={handleApplyCrop}
+        />
+      )}
     </Layout>
   );
 };

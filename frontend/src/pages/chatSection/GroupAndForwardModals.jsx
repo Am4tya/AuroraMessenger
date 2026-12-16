@@ -15,7 +15,10 @@ import {
   FaVideo,
 } from "react-icons/fa";
 import { toast } from "react-toastify";
+import { LuCheck, LuSearch, LuUserPlus, LuX } from "react-icons/lu";
 import { useChatStore } from "../../store/chatStore";
+import { searchUsersApi } from "../../services/user.service";
+import AvatarCropModal from "../../components/AvatarCropModal";
 import formatTimestamp from "../../utils/formatTime";
 
 const getMessagePreviewText = (msg) => {
@@ -56,6 +59,7 @@ export const CreateGroupModal = ({
   const [search, setSearch] = useState("");
   const [avatarFile, setAvatarFile] = useState(null);
   const [avatarPreview, setAvatarPreview] = useState(null);
+  const [pendingCropFile, setPendingCropFile] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const fileRef = useRef(null);
 
@@ -85,9 +89,20 @@ export const CreateGroupModal = ({
   const handleAvatarChange = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast.warning("Please select an image file");
+      e.target.value = "";
+      return;
+    }
+    setPendingCropFile(file);
+    e.target.value = "";
+  };
+
+  const handleApplyGroupCreateCrop = (croppedFile, croppedUrl) => {
     if (avatarPreview) URL.revokeObjectURL(avatarPreview);
-    setAvatarFile(file);
-    setAvatarPreview(URL.createObjectURL(file));
+    setAvatarFile(croppedFile);
+    setAvatarPreview(croppedUrl);
+    setPendingCropFile(null);
   };
 
   const handleCreate = async (e) => {
@@ -350,12 +365,298 @@ export const CreateGroupModal = ({
             <button
               type="submit"
               disabled={submitting || !groupName.trim() || selectedIds.length === 0}
-              className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 disabled:opacity-50 shadow-md shadow-indigo-500/20"
+              className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 shadow-sm"
             >
               {submitting ? "Creating..." : "Create Group"}
             </button>
           </div>
         </form>
+      </div>
+
+      {pendingCropFile && (
+        <AvatarCropModal
+          file={pendingCropFile}
+          isDark={isDark}
+          onCancel={() => setPendingCropFile(null)}
+          onConfirm={handleApplyGroupCreateCrop}
+        />
+      )}
+    </div>
+  );
+};
+
+export const AddGroupMembersModal = ({
+  isDark,
+  groupId,
+  groupName,
+  existingMemberIds = [],
+  contacts = [],
+  onClose,
+}) => {
+  const { updateGroup } = useChatStore();
+  const [search, setSearch] = useState("");
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [directoryResults, setDirectoryResults] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const existingSet = useMemo(
+    () => new Set(existingMemberIds.map((id) => String(id))),
+    [existingMemberIds],
+  );
+
+  // Friends not yet in the group
+  const availableFriends = useMemo(
+    () =>
+      contacts.filter((c) => {
+        if (c.isGroup || existingSet.has(String(c._id))) return false;
+        if (!search.trim()) return true;
+        const q = search.toLowerCase();
+        return (
+          c.username?.toLowerCase().includes(q) ||
+          c.email?.toLowerCase().includes(q) ||
+          c.phoneNumber?.includes(search.trim())
+        );
+      }),
+    [contacts, existingSet, search],
+  );
+
+  // Also search all Aurora users so admin can add anyone even beyond current friends
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      try {
+        const res = await searchUsersApi(search.trim());
+        if (active && res?.status === "success") {
+          const filtered = (res.data || []).filter(
+            (u) => !existingSet.has(String(u._id)),
+          );
+          setDirectoryResults(filtered);
+        }
+      } catch {
+        // ignore search errors
+      } finally {
+        if (active) setSearching(false);
+      }
+    }, 220);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [search, existingSet]);
+
+  // Merge availableFriends + directoryResults without duplicates (friends listed first)
+  const mergedCandidates = useMemo(() => {
+    const map = new Map();
+    availableFriends.forEach((f) => map.set(String(f._id), { ...f, isFriend: true }));
+    directoryResults.forEach((u) => {
+      if (!map.has(String(u._id))) {
+        map.set(String(u._id), u);
+      }
+    });
+    return Array.from(map.values());
+  }, [availableFriends, directoryResults]);
+
+  const toggleSelect = (id) => {
+    const idStr = String(id);
+    setSelectedIds((prev) =>
+      prev.includes(idStr) ? prev.filter((x) => x !== idStr) : [...prev, idStr],
+    );
+  };
+
+  const handleConfirmAdd = async () => {
+    if (selectedIds.length === 0 || !groupId) return;
+    setSubmitting(true);
+    try {
+      await updateGroup(groupId, {
+        action: "add_members",
+        memberIds: selectedIds,
+      });
+      toast.success(
+        `Added ${selectedIds.length} ${
+          selectedIds.length === 1 ? "member" : "members"
+        } to ${groupName || "group"}`,
+      );
+      onClose();
+    } catch (error) {
+      toast.error(error?.response?.data?.message || "Could not add members");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`w-full max-w-md rounded-2xl border shadow-2xl overflow-hidden flex flex-col max-h-[82vh] ${
+          isDark
+            ? "bg-slate-900 border-slate-800 text-slate-100"
+            : "bg-white border-slate-200 text-slate-900"
+        }`}
+      >
+        <div
+          className={`px-5 py-4 border-b flex items-center justify-between ${
+            isDark ? "border-slate-800" : "border-slate-200"
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-indigo-500/15 text-indigo-400 flex items-center justify-center">
+              <LuUserPlus className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold tracking-tight">
+                Add Members
+              </h3>
+              <p className="text-[11px] opacity-60 truncate max-w-[240px]">
+                {groupName}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className={`p-1.5 rounded-lg transition ${
+              isDark
+                ? "text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+                : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+            }`}
+          >
+            <LuX className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Search Input */}
+        <div className="px-5 pt-4 pb-2">
+          <div className="relative">
+            <LuSearch className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search friends or any Aurora user..."
+              autoFocus
+              className={`w-full pl-9 pr-3 py-2 rounded-xl text-xs border focus:outline-none transition ${
+                isDark
+                  ? "bg-slate-950/70 border-slate-800 focus:border-indigo-500/60 text-slate-100 placeholder-slate-500"
+                  : "bg-slate-50 border-slate-200 focus:border-indigo-400 text-slate-900 placeholder-slate-400"
+              }`}
+            />
+          </div>
+        </div>
+
+        {/* Candidates List */}
+        <div className="flex-1 overflow-y-auto px-5 py-2 space-y-1.5">
+          {searching && mergedCandidates.length === 0 ? (
+            <p className="text-center text-xs opacity-60 py-8">
+              Searching Aurora users...
+            </p>
+          ) : mergedCandidates.length === 0 ? (
+            <div className="text-center py-8 px-4">
+              <p className="text-xs font-medium opacity-75">
+                {search.trim()
+                  ? "No matching users found"
+                  : "All your contacts are already in this group"}
+              </p>
+              <p className="text-[11px] opacity-55 mt-1">
+                Try searching by username, email, or phone number above.
+              </p>
+            </div>
+          ) : (
+            mergedCandidates.map((person) => {
+              const idStr = String(person._id);
+              const checked = selectedIds.includes(idStr);
+              return (
+                <button
+                  key={idStr}
+                  type="button"
+                  onClick={() => toggleSelect(idStr)}
+                  className={`w-full flex items-center justify-between gap-3 p-2.5 rounded-xl border text-left transition ${
+                    checked
+                      ? isDark
+                        ? "bg-indigo-500/15 border-indigo-500/40"
+                        : "bg-indigo-50 border-indigo-200"
+                      : isDark
+                        ? "bg-slate-800/50 border-transparent hover:bg-slate-800"
+                        : "bg-slate-50 border-transparent hover:bg-slate-100"
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <img
+                      src={person.profilePicture}
+                      alt={person.username}
+                      className="w-9 h-9 rounded-full object-cover shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold truncate">
+                        {person.username}
+                      </p>
+                      <p className="text-[11px] opacity-60 truncate">
+                        {person.email ||
+                          (person.phoneNumber
+                            ? `${person.phoneSuffix || ""} ${person.phoneNumber}`
+                            : person.about || "Aurora user")}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition ${
+                      checked
+                        ? "bg-indigo-600 border-indigo-600 text-white"
+                        : isDark
+                          ? "border-slate-600"
+                          : "border-slate-300"
+                    }`}
+                  >
+                    {checked && <LuCheck className="w-3.5 h-3.5" />}
+                  </span>
+                </button>
+              );
+            })
+          )}
+        </div>
+
+        {/* Footer */}
+        <div
+          className={`px-5 py-3.5 border-t flex items-center justify-between gap-2 ${
+            isDark
+              ? "border-slate-800 bg-slate-950/40"
+              : "border-slate-200 bg-slate-50/70"
+          }`}
+        >
+          <span className="text-[11px] opacity-65">
+            {selectedIds.length} selected
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={submitting}
+              className={`px-3.5 py-2 rounded-xl text-xs font-medium transition ${
+                isDark
+                  ? "bg-slate-800 hover:bg-slate-700 text-slate-200"
+                  : "bg-white border border-slate-200 hover:bg-slate-100 text-slate-700"
+              }`}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={selectedIds.length === 0 || submitting}
+              onClick={handleConfirmAdd}
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm disabled:opacity-45 transition"
+            >
+              {submitting
+                ? "Adding..."
+                : `Add ${selectedIds.length > 0 ? `(${selectedIds.length})` : ""}`}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

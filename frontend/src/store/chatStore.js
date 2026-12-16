@@ -867,8 +867,10 @@ export const useChatStore = create((set, get) => ({
       groupKeyEntry,
     );
 
-    // Trigger notification chime & desktop notification (skip if conversation is muted)
+    // Trigger notification chime & desktop notification (skip system notices or muted chats)
+    const isSystemMsg = message.contentType === "system";
     const isFromOther =
+      !isSystemMsg &&
       (message.sender?._id || message.sender) !== currentUser?._id;
     const contactEntry = useFriendStore
       .getState()
@@ -1236,17 +1238,47 @@ export const useChatStore = create((set, get) => ({
     return data.data;
   },
 
-  // Update group info / members / leave
+  // Update group info / photo / members / leave
   updateGroup: async (conversationId, payload) => {
+    const config =
+      payload instanceof FormData
+        ? { headers: { "Content-Type": "multipart/form-data" } }
+        : undefined;
     const { data } = await axiosInstance.put(
       `/chats/groups/${conversationId}`,
       payload,
+      config,
     );
+    const updatedGroup = data?.data;
+    if (updatedGroup?._id) {
+      // Automatically wrap Group E2EE key for any newly added members
+      await get().ensureGroupKey(updatedGroup);
+
+      // Immediately sync active selectedContact so header & Group Info reflect changes
+      const selected = useLayoutStore.getState().selectedContact;
+      if (selected?.isGroup && String(selected._id) === String(updatedGroup._id)) {
+        const currentUserId = get().currentUser?._id;
+        const stillMember = updatedGroup.participants?.some(
+          (p) => String(p?._id || p) === String(currentUserId),
+        );
+        if (stillMember) {
+          useLayoutStore.getState().setSelectedContact({
+            ...selected,
+            username: updatedGroup.groupName,
+            profilePicture: updatedGroup.groupAvatar,
+            about: updatedGroup.groupDescription,
+            participants: updatedGroup.participants,
+            admins: updatedGroup.admins,
+            conversation: updatedGroup,
+          });
+        }
+      }
+    }
     await Promise.all([
       get().fetchConversations(),
       useFriendStore.getState().fetchContacts(),
     ]);
-    return data.data;
+    return updatedGroup;
   },
 
   // Pin / Mute / Archive conversation

@@ -127,7 +127,8 @@ WebRTC signaling (`initiate_call`, `accept_call`, `reject_call`, `end_call`, `we
 ## 5. Complete Feature Breakdown
 
 ### Real-Time Messaging
-- **1-on-1 & Group Chats**: Create groups, manage admins/members, leave groups, `@mention` highlighting, and real-time group updates.
+- **1-on-1 & Group Chats**: Create groups, upload/crop group photos and edit group name/description anytime, add more members (from friends or directory search) with automatic E2EE key wrapping, manage admins/members, leave groups, and `@mention` highlighting.
+- **Persistent System Event Notices**: Centered timeline pills for group member additions/removals/leaves, group photo/name updates, disappearing timer changes, and group call start/end summaries.
 - **View-Once Photos & Videos**: Toggle **`① View once`** before sending; once the recipient views and closes the media in the ephemeral viewer, `POST /api/chats/messages/:messageId/view-once` clears the URL in MongoDB and broadcasts `view_once_opened` so both sides immediately flip to **Opened**.
 - **Custom Voice Note Waveform Player**: 28-bar clickable waveform scrubber, Play/Pause, live duration counter, **`1× / 1.5× / 2×`** speed selector, and live **`recording audio...`** status in the peer's header.
 - **Rich Text, Spoilers & Link Previews**: Supports click-to-reveal **`||spoiler||`** pills, `**bold**`, `*italic*`, `~~strikethrough~~`, `` `inline code` ``, 1-click formatting toolbar (`T`), auto-linked URLs, and SSRF-protected **OpenGraph Link Preview Cards**.
@@ -136,9 +137,9 @@ WebRTC signaling (`initiate_call`, `accept_call`, `reject_call`, `end_call`, `we
 
 ### Stories, Calls, AI & Account Security
 - **24-Hour Stories**: Live gradient story rings directly on contact avatars, full-screen viewer, floating emoji reactions, and direct story replies.
-- **Call History (`/calls`)**: Persistent log of incoming, outgoing, missed, and completed calls with duration and 1-click voice/video redial.
+- **Call History (`/calls`) & Group Calls**: Persistent log of 1-on-1 calls with 1-click redial, plus **N-way WebRTC Mesh Group Voice & Video Calls** (`GroupCallModal.jsx`) with responsive multi-participant video grids, screen sharing across all peers, and a live **"Group call in progress · Join"** banner.
 - **Aurora AI (`/ai`)**: Multi-turn AI workspace with 5 specialized personas (*General, Code, Writer, Tutor, Translate*), multimodal screenshot/image Q&A, voice input & text-to-speech playback, per-model timeout + circuit-breaker failover, and in-chat AI draft polishing.
-- **Account & Session Management**: Password + OTP login, Forgot/Reset Password via OTP, Friend Requests & User Discovery, Block/Unblock contacts, Avatar Studio, Active Device Sessions viewer with individual session revocation, and Sign Out All Devices.
+- **Account, Avatar Cropping & Session Management**: Password + OTP login, Forgot/Reset Password via OTP, Friend Requests & User Discovery, Block/Unblock contacts, Avatar Studio with an interactive **Circular Photo Cropper** (`AvatarCropModal.jsx` — pan, zoom, 90° rotate, `512×512` export), Active Device Sessions viewer with individual session revocation, and Sign Out All Devices.
 
 ---
 
