@@ -426,7 +426,12 @@ const MessageBubble = ({
         {/* Message Body by contentType */}
         <div
           className={`break-words ${activeFontClass} leading-relaxed ${
-            isSticker ? "" : "pr-4"
+            isSticker ||
+            (!message.isViewOnce &&
+              (message.contentType === "image" ||
+                message.contentType === "video"))
+              ? ""
+              : "pr-2"
           }`}
         >
           {/* TEXT */}
@@ -666,19 +671,19 @@ const MessageBubble = ({
 
           {/* IMAGE */}
           {message.contentType === "image" && !message.isViewOnce && (
-            <div>
+            <div className="w-full max-w-[320px]">
               {decryptingMedia && !resolvedMediaUrl ? (
-                <div className="w-56 h-40 rounded-xl bg-black/20 flex items-center justify-center gap-2 text-xs">
+                <div className="w-full max-w-[224px] h-40 rounded-xl bg-black/20 flex items-center justify-center gap-2 text-xs px-4">
                   <FaLock className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
                   <span>Decrypting photo...</span>
                 </div>
               ) : resolvedMediaUrl ? (
-                <div className="relative">
+                <div className="relative w-full overflow-hidden rounded-xl">
                   <img
                     src={resolvedMediaUrl}
                     alt="Shared media"
                     onClick={() => onImageClick?.(resolvedMediaUrl)}
-                    className="rounded-xl max-w-xs max-h-72 object-cover cursor-pointer hover:opacity-95 transition"
+                    className="block w-full max-w-full max-h-72 object-cover cursor-pointer hover:opacity-95 transition rounded-xl"
                   />
                   {isMediaEncrypted && (
                     <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur text-[10px] font-semibold text-emerald-300 inline-flex items-center gap-1">
@@ -701,18 +706,26 @@ const MessageBubble = ({
 
           {/* VIDEO */}
           {message.contentType === "video" && !message.isViewOnce && (
-            <div>
+            <div className="w-full max-w-[320px]">
               {decryptingMedia && !resolvedMediaUrl ? (
-                <div className="w-56 h-36 rounded-xl bg-black/20 flex items-center justify-center gap-2 text-xs">
+                <div className="w-full max-w-[224px] h-36 rounded-xl bg-black/20 flex items-center justify-center gap-2 text-xs px-4">
                   <FaLock className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
                   <span>Decrypting video...</span>
                 </div>
               ) : resolvedMediaUrl ? (
-                <video
-                  src={resolvedMediaUrl}
-                  controls
-                  className="rounded-xl max-w-xs max-h-72"
-                />
+                <div className="relative w-full overflow-hidden rounded-xl bg-black">
+                  <video
+                    src={resolvedMediaUrl}
+                    controls
+                    playsInline
+                    className="block w-full max-w-full max-h-72 rounded-xl object-contain"
+                  />
+                  {isMediaEncrypted && (
+                    <span className="pointer-events-none absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur text-[10px] font-semibold text-emerald-300 inline-flex items-center gap-1">
+                      <FaLock className="w-2.5 h-2.5" /> E2EE
+                    </span>
+                  )}
+                </div>
               ) : (
                 <div className="p-3 rounded-xl bg-black/20 text-xs italic opacity-75">
                   Encrypted video
