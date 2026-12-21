@@ -99,9 +99,9 @@ const recordLoginSession = async (user, req) => {
   return sessionId;
 };
 
-const setAuthCookie = (res, userId, tokenVersion = 0, sessionId = null) => {
+const setAuthCookie = (req, res, userId, tokenVersion = 0, sessionId = null) => {
   const token = generateToken(userId, tokenVersion, sessionId);
-  res.cookie("auth_token", token, getAuthCookieOptions());
+  res.cookie("auth_token", token, getAuthCookieOptions(req));
   return token;
 };
 
@@ -470,6 +470,7 @@ const resetPasswordWithOtp = async (req, res) => {
 
     const safeUser = await User.findById(user._id);
     const token = setAuthCookie(
+      req,
       res,
       safeUser._id,
       safeUser.tokenVersion || 0,
@@ -575,6 +576,7 @@ const verifyOtp = async (req, res) => {
     const sessionId = await recordLoginSession(user, req);
     const safeUser = await User.findById(user._id);
     const token = setAuthCookie(
+      req,
       res,
       safeUser._id,
       safeUser.tokenVersion || 0,
@@ -661,7 +663,7 @@ const logout = async (req, res) => {
         // Ignore expired token on logout
       }
     }
-    res.clearCookie("auth_token", getClearCookieOptions());
+    res.clearCookie("auth_token", getClearCookieOptions(req));
     return response(res, 200, "user logout successfully");
   } catch (error) {
     console.error(error);
@@ -1390,7 +1392,7 @@ const revokeSession = async (req, res) => {
 
     const revokedCurrent = req.user.sessionId === sessionId;
     if (revokedCurrent) {
-      res.clearCookie("auth_token", getClearCookieOptions());
+      res.clearCookie("auth_token", getClearCookieOptions(req));
     }
 
     return response(res, 200, "Device session revoked", {
@@ -1411,7 +1413,7 @@ const logoutAllDevices = async (req, res) => {
       $inc: { tokenVersion: 1 },
       $set: { loginSessions: [], isOnline: false, lastSeen: new Date() },
     });
-    res.clearCookie("auth_token", getClearCookieOptions());
+    res.clearCookie("auth_token", getClearCookieOptions(req));
     return response(res, 200, "Signed out of all devices successfully");
   } catch (error) {
     console.error("Logout all devices error:", error);
@@ -1435,7 +1437,7 @@ const deleteAccount = async (req, res) => {
       },
     );
     await User.findByIdAndDelete(userId);
-    res.clearCookie("auth_token", getClearCookieOptions());
+    res.clearCookie("auth_token", getClearCookieOptions(req));
     return response(res, 200, "Account deleted permanently");
   } catch (error) {
     console.error("Delete account error:", error);

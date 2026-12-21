@@ -21,14 +21,14 @@ const authMiddleware = async (req, res, next) => {
       .lean();
 
     if (!user) {
-      res.clearCookie("auth_token", getClearCookieOptions());
+      res.clearCookie("auth_token", getClearCookieOptions(req));
       return response(res, 401, "Account no longer exists");
     }
 
     const tokenVer = decode.tokenVersion ?? 0;
     const currentVer = user.tokenVersion ?? 0;
     if (tokenVer !== currentVer) {
-      res.clearCookie("auth_token", getClearCookieOptions());
+      res.clearCookie("auth_token", getClearCookieOptions(req));
       return response(
         res,
         401,
@@ -42,7 +42,7 @@ const authMiddleware = async (req, res, next) => {
         (s) => s.sessionId === decode.sessionId,
       );
       if (!activeSession) {
-        res.clearCookie("auth_token", getClearCookieOptions());
+        res.clearCookie("auth_token", getClearCookieOptions(req));
         return response(
           res,
           401,
@@ -65,7 +65,7 @@ const authMiddleware = async (req, res, next) => {
     req.user = decode;
     next();
   } catch (error) {
-    res.clearCookie("auth_token", getClearCookieOptions());
+    res.clearCookie("auth_token", getClearCookieOptions(req));
     return response(res, 401, "Invalid or expired token");
   }
 };

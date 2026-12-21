@@ -195,7 +195,10 @@ const Login = () => {
         setError(res.message || "Invalid verification code");
       }
     } catch (err) {
-      setError(err?.message || "Invalid or expired OTP");
+      setError(
+        (typeof err === "string" ? err : err?.message) ||
+          "Invalid or expired OTP",
+      );
     } finally {
       setLoading(false);
     }
@@ -294,7 +297,9 @@ const Login = () => {
         setError(response.message || "Failed to sign in");
       }
     } catch (err) {
-      setError(err?.message || "Invalid credentials");
+      setError(
+        (typeof err === "string" ? err : err?.message) || "Invalid credentials",
+      );
     } finally {
       setLoading(false);
     }
@@ -369,7 +374,10 @@ const Login = () => {
         setError(response.message || "Could not create account");
       }
     } catch (err) {
-      setError(err?.message || "Sign up failed. Please try again.");
+      setError(
+        (typeof err === "string" ? err : err?.message) ||
+          "Sign up failed. Please try again.",
+      );
     } finally {
       setLoading(false);
     }
@@ -408,7 +416,10 @@ const Login = () => {
         setError(res.message || "Invalid verification code");
       }
     } catch (err) {
-      setError(err?.message || "Invalid or expired OTP");
+      setError(
+        (typeof err === "string" ? err : err?.message) ||
+          "Invalid or expired OTP",
+      );
     } finally {
       setLoading(false);
     }

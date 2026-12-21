@@ -1,5 +1,18 @@
 import axiosInstance from "./url.service";
 
+const normalizeApiError = (error) => {
+  if (error?.response?.data) {
+    return error.response.data;
+  }
+  return {
+    status: "error",
+    message:
+      error?.code === "ERR_NETWORK" || error?.message === "Network Error"
+        ? "Cannot reach Aurora server. Make sure the backend server is running."
+        : error?.message || "Network error. Please try again.",
+  };
+};
+
 export const signUpUser = async (formData) => {
   try {
     const response = await axiosInstance.post("/auth/signup", formData, {
@@ -10,7 +23,7 @@ export const signUpUser = async (formData) => {
     });
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -22,7 +35,7 @@ export const loginWithPassword = async ({ identifier, password }) => {
     });
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -33,7 +46,7 @@ export const requestPasswordReset = async (identifier) => {
     });
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -52,7 +65,7 @@ export const verifyResetOtpApi = async ({
     });
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -64,7 +77,7 @@ export const resetPasswordWithOtp = async ({ resetToken, newPassword }) => {
     });
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -77,7 +90,7 @@ export const sendOtp = async (phoneNumber, phoneSuffix, email) => {
     });
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -91,7 +104,7 @@ export const verifyOtp = async (phoneNumber, phoneSuffix, otp, email) => {
     });
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -103,7 +116,7 @@ export const updateUserProfile = async (updateData) => {
     );
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -116,7 +129,7 @@ export const checkUserAuth = async () => {
       return { isAuthenticated: false };
     }
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -125,7 +138,7 @@ export const logoutUser = async () => {
     const response = await axiosInstance.get("/auth/logout");
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -134,7 +147,7 @@ export const getAllUsers = async () => {
     const response = await axiosInstance.get("/auth/users");
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -146,7 +159,7 @@ export const searchUsersApi = async (query = "") => {
     });
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -155,7 +168,7 @@ export const getFriendsOverviewApi = async () => {
     const response = await axiosInstance.get("/auth/friends");
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -166,7 +179,7 @@ export const sendFriendRequestApi = async (targetUserId) => {
     );
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -177,7 +190,7 @@ export const acceptFriendRequestApi = async (requesterId) => {
     );
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -188,7 +201,7 @@ export const declineFriendRequestApi = async (targetUserId) => {
     );
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -197,7 +210,7 @@ export const removeFriendApi = async (friendId) => {
     const response = await axiosInstance.delete(`/auth/friends/${friendId}`);
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -210,7 +223,7 @@ export const updatePrivacySettingsApi = async (privacySettings) => {
     );
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -222,7 +235,7 @@ export const changePasswordApi = async ({ currentPassword, newPassword }) => {
     });
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -231,7 +244,7 @@ export const getBlockedUsersApi = async () => {
     const response = await axiosInstance.get("/auth/blocked");
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -240,7 +253,7 @@ export const blockUserApi = async (targetUserId) => {
     const response = await axiosInstance.post(`/auth/block/${targetUserId}`);
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -249,7 +262,7 @@ export const unblockUserApi = async (targetUserId) => {
     const response = await axiosInstance.delete(`/auth/block/${targetUserId}`);
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -258,7 +271,7 @@ export const deleteAccountApi = async () => {
     const response = await axiosInstance.delete("/auth/account");
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -270,7 +283,7 @@ export const savePublicKeyApi = async ({ publicKey, keyFingerprint }) => {
     });
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -279,7 +292,7 @@ export const getKeyBackupApi = async () => {
     const response = await axiosInstance.get("/auth/key-backup");
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -288,7 +301,7 @@ export const saveKeyBackupApi = async (backupPayload) => {
     const response = await axiosInstance.put("/auth/key-backup", backupPayload);
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -304,7 +317,7 @@ export const saveGroupKeysApi = async (
     );
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -313,7 +326,7 @@ export const getSessionsApi = async () => {
     const response = await axiosInstance.get("/auth/sessions");
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -322,7 +335,7 @@ export const revokeSessionApi = async (sessionId) => {
     const response = await axiosInstance.delete(`/auth/sessions/${sessionId}`);
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -331,7 +344,7 @@ export const logoutAllDevicesApi = async () => {
     const response = await axiosInstance.post("/auth/logout-all");
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -343,7 +356,7 @@ export const translateMessageApi = async ({ text, targetLang }) => {
     });
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -352,7 +365,7 @@ export const fetchLinkPreviewApi = async (url) => {
     const response = await axiosInstance.post("/chats/link-preview", { url });
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };
 
@@ -361,6 +374,6 @@ export const getIceServersApi = async () => {
     const response = await axiosInstance.get("/chats/ice-servers");
     return response.data;
   } catch (error) {
-    throw error.response ? error.response.data : error.message;
+    throw normalizeApiError(error);
   }
 };

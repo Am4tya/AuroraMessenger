@@ -63,7 +63,7 @@ const VideoCallManager = ({ socket: propSocket }) => {
         if (callStatus === "calling") {
           setCallStatus(isOffline ? "offline" : "failed");
         }
-      }, 2200);
+      }, 1500);
     };
 
     const handleClearTimersOnAnswer = () => {
@@ -93,15 +93,18 @@ const VideoCallManager = ({ socket: propSocket }) => {
     clearCallTimers,
   ]);
 
-  // Initiate voice or video call (works even if receiver is offline)
+  // Initiate voice or video call (works even if receiver is offline or socket is reconnecting)
   const initiateCall = useCallback(
     (receiverId, receiverName, receiverAvatar, callType = "video") => {
+      const activeSock = socket || getSocket();
+      if (!receiverId || !user?._id) return;
+
       clearCallTimers();
-      const callId = `${user?._id}-${receiverId}-${Date.now()}`;
+      const callId = `${user._id}-${receiverId}-${Date.now()}`;
 
       const callData = {
         callId,
-        participantId: receiverId,
+        participantId: String(receiverId),
         participantName: receiverName,
         participantAvatar: receiverAvatar,
       };
@@ -111,25 +114,35 @@ const VideoCallManager = ({ socket: propSocket }) => {
       setCallModalOpen(true);
       setCallStatus("calling");
 
-      // Emit call initiation
-      socket?.emit("initiate_call", {
-        callId,
-        callerId: user?._id,
-        receiverId,
-        callType,
-        callerInfo: {
-          username: user?.username,
-          profilePicture: user?.profilePicture,
-        },
-      });
+      const emitCall = () => {
+        // Ensure server has our caller presence bound before initiating
+        activeSock?.emit("user_connected", user._id);
+        activeSock?.emit("initiate_call", {
+          callId,
+          callerId: user._id,
+          receiverId: String(receiverId),
+          callType,
+          callerInfo: {
+            username: user.username,
+            profilePicture: user.profilePicture,
+          },
+        });
+      };
+
+      if (activeSock?.connected) {
+        emitCall();
+      } else if (activeSock) {
+        activeSock.once("connect", emitCall);
+        activeSock.connect();
+      }
 
       // If recipient is online but doesn't pick up within 30s, show "No Answer" popup
       noAnswerTimerRef.current = setTimeout(() => {
         const { callStatus, currentCall } = useVideoCallStore.getState();
         if (callStatus === "calling" && currentCall?.callId === callId) {
-          socket?.emit("end_call", {
+          activeSock?.emit("end_call", {
             callId,
-            participantId: receiverId,
+            participantId: String(receiverId),
           });
           setCallStatus("no_answer");
         }

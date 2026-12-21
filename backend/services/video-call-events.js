@@ -2,9 +2,47 @@ const Conversation = require("../models/Conversation");
 const Message = require("../models/Message");
 
 // Track active calls in memory so every call is logged cleanly once
+// callId -> { callerId, receiverId, callerSocketId, receiverSocketId, callType, startedAt, connectedAt, logged }
 const activeCalls = new Map();
 // Track active group call rooms: conversationId -> { callId, conversationId, groupName, groupAvatar, callType, hostId, startedAt, memberIds, participants: Map<userId, info> }
 const activeGroupCalls = new Map();
+
+const emitToUserSockets = (io, onlineUsers, targetUserId, eventName, payload, excludeSocketId = null) => {
+  if (!targetUserId) return 0;
+  const uid = String(targetUserId);
+
+  if (typeof io.emitToUser === "function") {
+    return io.emitToUser(uid, eventName, payload, excludeSocketId);
+  }
+
+  const sockId = onlineUsers.get(uid);
+  if (sockId && sockId !== excludeSocketId) {
+    io.to(sockId).emit(eventName, payload);
+    return 1;
+  }
+  return 0;
+};
+
+const getLiveSocketIds = (io, onlineUsers, targetUserId) => {
+  if (!targetUserId) return [];
+  const uid = String(targetUserId);
+  if (typeof io.getLiveUserSocketIds === "function") {
+    return io.getLiveUserSocketIds(uid);
+  }
+  const sockId = onlineUsers.get(uid);
+  return sockId ? [sockId] : [];
+};
+
+const emitToCallParty = (io, onlineUsers, preferredSocketId, fallbackUserId, eventName, payload) => {
+  if (preferredSocketId) {
+    const sock = io.sockets.sockets.get(preferredSocketId);
+    if (sock && sock.connected) {
+      io.to(preferredSocketId).emit(eventName, payload);
+      return true;
+    }
+  }
+  return emitToUserSockets(io, onlineUsers, fallbackUserId, eventName, payload) > 0;
+};
 
 const logGroupCallSystemMessage = async ({
   io,
@@ -35,13 +73,8 @@ const logGroupCallSystemMessage = async ({
       .populate("sender", "username profilePicture")
       .lean();
 
-    const sentSockets = new Set();
     memberIds.forEach((mId) => {
-      const sockId = onlineUsers.get(String(mId));
-      if (sockId && !sentSockets.has(sockId)) {
-        sentSockets.add(sockId);
-        io.to(sockId).emit("receive_message", populated);
-      }
+      emitToUserSockets(io, onlineUsers, mId, "receive_message", populated);
     });
   } catch (err) {
     console.warn("Could not log group call system message:", err.message);
@@ -88,6 +121,8 @@ const logCallMessage = async ({
       summary = `Missed ${typeLabel.toLowerCase()}`;
     }
 
+    const receiverOnline = getLiveSocketIds(io, onlineUsers, receiverId).length > 0;
+
     const message = new Message({
       conversation: conversation._id,
       sender: callerId,
@@ -99,9 +134,7 @@ const logCallMessage = async ({
         status,
         duration,
       },
-      messageStatus: onlineUsers.has(receiverId.toString())
-        ? "delivered"
-        : "send",
+      messageStatus: receiverOnline ? "delivered" : "send",
     });
 
     await message.save();
@@ -116,14 +149,9 @@ const logCallMessage = async ({
       .populate("sender", "username profilePicture")
       .populate("receiver", "username profilePicture");
 
-    const callerSocketId = onlineUsers.get(callerId.toString());
-    const receiverSocketId = onlineUsers.get(receiverId.toString());
-
-    if (callerSocketId) {
-      io.to(callerSocketId).emit("receive_message", populatedMessage);
-    }
-    if (receiverSocketId && receiverSocketId !== callerSocketId) {
-      io.to(receiverSocketId).emit("receive_message", populatedMessage);
+    emitToUserSockets(io, onlineUsers, callerId, "receive_message", populatedMessage);
+    if (String(receiverId) !== String(callerId)) {
+      emitToUserSockets(io, onlineUsers, receiverId, "receive_message", populatedMessage);
     }
   } catch (error) {
     console.error("Failed to log call history message:", error);
@@ -136,31 +164,54 @@ const handleVideoCallEvent = (socket, io, onlineUsers) => {
     "initiate_call",
     async ({
       callId: incomingCallId,
-      callerId,
-      receiverId,
+      callerId: payloadCallerId,
+      receiverId: payloadReceiverId,
       callType,
       callerInfo,
     }) => {
+      const callerId = String(socket.userId || payloadCallerId || "");
+      const receiverId = String(payloadReceiverId || "");
+
+      if (!callerId || !receiverId) {
+        socket.emit("call_failed", { reason: "Invalid call participants" });
+        return;
+      }
+
+      // Ensure caller's socket is bound to their userId if user_connected raced
+      if (!socket.userId) {
+        socket.userId = callerId;
+        socket.join(callerId);
+        onlineUsers.set(callerId, socket.id);
+      }
+
       const callId =
         incomingCallId || `${callerId}-${receiverId}-${Date.now()}`;
-      const receiverSocketId = onlineUsers.get(receiverId);
 
-      if (receiverSocketId) {
+      // Ring all live tabs/devices of the receiver (excluding caller's own socket)
+      const receiverLiveSockets = getLiveSocketIds(io, onlineUsers, receiverId).filter(
+        (sid) => sid !== socket.id,
+      );
+
+      if (receiverLiveSockets.length > 0) {
         activeCalls.set(callId, {
           callerId,
           receiverId,
+          callerSocketId: socket.id,
+          receiverSocketId: null,
           callType: callType || "video",
           startedAt: Date.now(),
           connectedAt: null,
           logged: false,
         });
 
-        io.to(receiverSocketId).emit("incoming_call", {
-          callerId,
-          callerName: callerInfo.username,
-          callerAvatar: callerInfo.profilePicture,
-          callId,
-          callType,
+        receiverLiveSockets.forEach((sid) => {
+          io.to(sid).emit("incoming_call", {
+            callerId,
+            callerName: callerInfo?.username || "Aurora User",
+            callerAvatar: callerInfo?.profilePicture || "",
+            callId,
+            callType: callType || "video",
+          });
         });
       } else {
         console.log(`server: Receiver ${receiverId} is offline`);
@@ -183,19 +234,37 @@ const handleVideoCallEvent = (socket, io, onlineUsers) => {
   // Accept call
   socket.on("accept_call", ({ callerId, callId, receiverInfo }) => {
     const call = activeCalls.get(callId);
-    if (call && !call.connectedAt) {
-      call.connectedAt = Date.now();
+    if (call) {
+      if (!call.connectedAt) {
+        call.connectedAt = Date.now();
+      }
+      call.receiverSocketId = socket.id;
+
+      // Dismiss ringing modal on any other open tabs/devices of the receiver
+      emitToUserSockets(
+        io,
+        onlineUsers,
+        call.receiverId,
+        "call_ended",
+        { callId },
+        socket.id,
+      );
     }
 
-    const callerSocketId = onlineUsers.get(callerId);
-
-    if (callerSocketId) {
-      io.to(callerSocketId).emit("call_accepted", {
-        callerName: receiverInfo.username,
-        callerAvatar: receiverInfo.profilePicture,
+    const delivered = emitToCallParty(
+      io,
+      onlineUsers,
+      call?.callerSocketId,
+      callerId || call?.callerId,
+      "call_accepted",
+      {
+        callerName: receiverInfo?.username || "Aurora User",
+        callerAvatar: receiverInfo?.profilePicture || "",
         callId,
-      });
-    } else {
+      },
+    );
+
+    if (!delivered) {
       console.log(`server: Caller ${callerId} not found`);
     }
   });
@@ -215,13 +284,26 @@ const handleVideoCallEvent = (socket, io, onlineUsers) => {
         status: "rejected",
         duration: 0,
       });
+
+      // Dismiss ringing on any other tabs of the receiver
+      emitToUserSockets(
+        io,
+        onlineUsers,
+        call.receiverId,
+        "call_ended",
+        { callId },
+        socket.id,
+      );
     }
 
-    const callerSocketId = onlineUsers.get(callerId);
-
-    if (callerSocketId) {
-      io.to(callerSocketId).emit("call_rejected", { callId });
-    }
+    emitToCallParty(
+      io,
+      onlineUsers,
+      call?.callerSocketId,
+      callerId || call?.callerId,
+      "call_rejected",
+      { callId },
+    );
   });
 
   // End call
@@ -247,52 +329,96 @@ const handleVideoCallEvent = (socket, io, onlineUsers) => {
       });
     }
 
-    const participantSocketId = onlineUsers.get(participantId);
+    const otherId =
+      participantId ||
+      (call
+        ? String(socket.userId) === String(call.callerId)
+          ? call.receiverId
+          : call.callerId
+        : null);
 
-    if (participantSocketId) {
-      io.to(participantSocketId).emit("call_ended", { callId });
+    if (otherId) {
+      emitToUserSockets(io, onlineUsers, otherId, "call_ended", { callId }, socket.id);
     }
   });
 
-  // WebRTC signaling events
+  // WebRTC signaling events (route to the exact participating socket with room fallback)
   socket.on("webrtc_offer", ({ offer, receiverId, callId }) => {
-    const receiverSocketId = onlineUsers.get(receiverId);
+    const call = activeCalls.get(callId);
+    const senderId = String(socket.userId || call?.callerId || "");
+    const targetSocketId =
+      call && String(receiverId) === String(call.receiverId)
+        ? call.receiverSocketId
+        : call?.callerSocketId;
 
-    if (receiverSocketId) {
-      io.to(receiverSocketId).emit("webrtc_offer", {
+    const delivered = emitToCallParty(
+      io,
+      onlineUsers,
+      targetSocketId,
+      receiverId,
+      "webrtc_offer",
+      {
         offer,
-        senderId: socket.userId,
+        senderId,
         callId,
-      });
-    } else {
+      },
+    );
+
+    if (!delivered) {
       console.log(`server: Receiver ${receiverId} not found for the offer`);
     }
   });
 
   socket.on("webrtc_answer", ({ answer, receiverId, callId }) => {
-    const receiverSocketId = onlineUsers.get(receiverId);
+    const call = activeCalls.get(callId);
+    const senderId = String(socket.userId || call?.receiverId || "");
+    const targetSocketId =
+      call && String(receiverId) === String(call.callerId)
+        ? call.callerSocketId
+        : call?.receiverSocketId;
 
-    if (receiverSocketId) {
-      io.to(receiverSocketId).emit("webrtc_answer", {
+    const delivered = emitToCallParty(
+      io,
+      onlineUsers,
+      targetSocketId,
+      receiverId,
+      "webrtc_answer",
+      {
         answer,
-        senderId: socket.userId,
+        senderId,
         callId,
-      });
-    } else {
+      },
+    );
+
+    if (!delivered) {
       console.log(`server: Receiver ${receiverId} not found for the answer`);
     }
   });
 
   socket.on("webrtc_ice_candidate", ({ candidate, receiverId, callId }) => {
-    const receiverSocketId = onlineUsers.get(receiverId);
+    const call = activeCalls.get(callId);
+    const senderId = String(socket.userId || "");
+    const targetSocketId =
+      call && String(receiverId) === String(call.callerId)
+        ? call.callerSocketId
+        : call && String(receiverId) === String(call.receiverId)
+          ? call.receiverSocketId
+          : null;
 
-    if (receiverSocketId) {
-      io.to(receiverSocketId).emit("webrtc_ice_candidate", {
+    const delivered = emitToCallParty(
+      io,
+      onlineUsers,
+      targetSocketId,
+      receiverId,
+      "webrtc_ice_candidate",
+      {
         candidate,
-        senderId: socket.userId,
+        senderId,
         callId,
-      });
-    } else {
+      },
+    );
+
+    if (!delivered) {
       console.log(
         `server: Receiver ${receiverId} not found for the ICE candidate`,
       );
@@ -304,15 +430,10 @@ const handleVideoCallEvent = (socket, io, onlineUsers) => {
   // =========================================================================
 
   const broadcastGroupCallStatus = (room, eventName, payload, excludeUserId = null) => {
-    const sentSockets = new Set();
     (room.memberIds || []).forEach((mId) => {
       const idStr = String(mId);
       if (excludeUserId && idStr === String(excludeUserId)) return;
-      const sockId = onlineUsers.get(idStr);
-      if (sockId && !sentSockets.has(sockId)) {
-        sentSockets.add(sockId);
-        io.to(sockId).emit(eventName, payload);
-      }
+      emitToUserSockets(io, onlineUsers, idStr, eventName, payload);
     });
   };
 
@@ -327,15 +448,12 @@ const handleVideoCallEvent = (socket, io, onlineUsers) => {
 
     // Notify remaining call participants so they close the peer connection
     room.participants.forEach((peer) => {
-      const sockId = onlineUsers.get(String(peer.userId));
-      if (sockId) {
-        io.to(sockId).emit("group_call_peer_left", {
-          conversationId: convKey,
-          callId: room.callId,
-          userId: userKey,
-          participantCount: room.participants.size,
-        });
-      }
+      emitToUserSockets(io, onlineUsers, peer.userId, "group_call_peer_left", {
+        conversationId: convKey,
+        callId: room.callId,
+        userId: userKey,
+        participantCount: room.participants.size,
+      });
     });
 
     if (room.participants.size === 0) {
@@ -405,6 +523,7 @@ const handleVideoCallEvent = (socket, io, onlineUsers) => {
 
       const starterEntry = {
         userId: String(starterId),
+        socketId: socket.id,
         username: userInfo?.username || "Member",
         profilePicture: userInfo?.profilePicture || "",
       };
@@ -429,15 +548,19 @@ const handleVideoCallEvent = (socket, io, onlineUsers) => {
         });
 
         existingPeers.forEach((peer) => {
-          const sockId = onlineUsers.get(peer.userId);
-          if (sockId) {
-            io.to(sockId).emit("group_call_peer_joined", {
+          emitToCallParty(
+            io,
+            onlineUsers,
+            peer.socketId,
+            peer.userId,
+            "group_call_peer_joined",
+            {
               conversationId: convKey,
               callId: room.callId,
               peer: starterEntry,
               participantCount: room.participants.size,
-            });
-          }
+            },
+          );
         });
 
         broadcastGroupCallStatus(room, "group_call_updated", {
@@ -523,6 +646,7 @@ const handleVideoCallEvent = (socket, io, onlineUsers) => {
 
     const joinerEntry = {
       userId: String(joinerId),
+      socketId: socket.id,
       username: userInfo?.username || "Member",
       profilePicture: userInfo?.profilePicture || "",
     };
@@ -543,15 +667,19 @@ const handleVideoCallEvent = (socket, io, onlineUsers) => {
     });
 
     existingPeers.forEach((peer) => {
-      const sockId = onlineUsers.get(peer.userId);
-      if (sockId) {
-        io.to(sockId).emit("group_call_peer_joined", {
+      emitToCallParty(
+        io,
+        onlineUsers,
+        peer.socketId,
+        peer.userId,
+        "group_call_peer_joined",
+        {
           conversationId: convKey,
           callId: room.callId,
           peer: joinerEntry,
           participantCount: room.participants.size,
-        });
-      }
+        },
+      );
     });
 
     broadcastGroupCallStatus(room, "group_call_updated", {
@@ -573,58 +701,68 @@ const handleVideoCallEvent = (socket, io, onlineUsers) => {
   // N-Way Group WebRTC Signaling Relay
   socket.on("group_webrtc_offer", ({ conversationId, targetUserId, offer, senderInfo }) => {
     if (!socket.userId || !targetUserId || !offer) return;
-    const targetSocketId = onlineUsers.get(String(targetUserId));
-    if (targetSocketId) {
-      io.to(targetSocketId).emit("group_webrtc_offer", {
-        conversationId: String(conversationId),
-        fromUserId: String(socket.userId),
-        senderInfo,
-        offer,
-      });
-    }
+    const room = activeGroupCalls.get(String(conversationId));
+    const peer = room?.participants?.get(String(targetUserId));
+    emitToCallParty(io, onlineUsers, peer?.socketId, targetUserId, "group_webrtc_offer", {
+      conversationId: String(conversationId),
+      fromUserId: String(socket.userId),
+      senderInfo,
+      offer,
+    });
   });
 
   socket.on("group_webrtc_answer", ({ conversationId, targetUserId, answer }) => {
     if (!socket.userId || !targetUserId || !answer) return;
-    const targetSocketId = onlineUsers.get(String(targetUserId));
-    if (targetSocketId) {
-      io.to(targetSocketId).emit("group_webrtc_answer", {
-        conversationId: String(conversationId),
-        fromUserId: String(socket.userId),
-        answer,
-      });
-    }
+    const room = activeGroupCalls.get(String(conversationId));
+    const peer = room?.participants?.get(String(targetUserId));
+    emitToCallParty(io, onlineUsers, peer?.socketId, targetUserId, "group_webrtc_answer", {
+      conversationId: String(conversationId),
+      fromUserId: String(socket.userId),
+      answer,
+    });
   });
 
   socket.on("group_webrtc_ice_candidate", ({ conversationId, targetUserId, candidate }) => {
     if (!socket.userId || !targetUserId || !candidate) return;
-    const targetSocketId = onlineUsers.get(String(targetUserId));
-    if (targetSocketId) {
-      io.to(targetSocketId).emit("group_webrtc_ice_candidate", {
+    const room = activeGroupCalls.get(String(conversationId));
+    const peer = room?.participants?.get(String(targetUserId));
+    emitToCallParty(
+      io,
+      onlineUsers,
+      peer?.socketId,
+      targetUserId,
+      "group_webrtc_ice_candidate",
+      {
         conversationId: String(conversationId),
         fromUserId: String(socket.userId),
         candidate,
-      });
-    }
+      },
+    );
   });
 
-  // Clean up any active 1-on-1 or group call if a participant disconnects mid-call
+  // Clean up any active 1-on-1 or group call if the participating socket disconnects mid-call
   socket.on("disconnect", async () => {
     const disconnectedUserId = socket.userId;
     if (!disconnectedUserId) return;
 
-    // 1. Leave any active group calls
+    // 1. Leave any active group calls owned by THIS socket
     for (const [convKey, room] of activeGroupCalls.entries()) {
-      if (room.participants.has(String(disconnectedUserId))) {
+      const entry = room.participants.get(String(disconnectedUserId));
+      if (entry && (!entry.socketId || entry.socketId === socket.id)) {
         await removeParticipantFromGroupCall(convKey, disconnectedUserId);
       }
     }
 
-    // 2. End any active 1-on-1 calls
+    // 2. End any active 1-on-1 calls owned by THIS socket
     for (const [callId, call] of activeCalls.entries()) {
-      const isCaller = String(call.callerId) === String(disconnectedUserId);
-      const isReceiver = String(call.receiverId) === String(disconnectedUserId);
-      if (!isCaller && !isReceiver) continue;
+      const isCallerSocket =
+        String(call.callerId) === String(disconnectedUserId) &&
+        (!call.callerSocketId || call.callerSocketId === socket.id);
+      const isReceiverSocket =
+        String(call.receiverId) === String(disconnectedUserId) &&
+        call.receiverSocketId === socket.id;
+
+      if (!isCallerSocket && !isReceiverSocket) continue;
 
       if (!call.logged) {
         call.logged = true;
@@ -645,11 +783,8 @@ const handleVideoCallEvent = (socket, io, onlineUsers) => {
           duration,
         });
 
-        const otherPartyId = isCaller ? call.receiverId : call.callerId;
-        const otherSocketId = onlineUsers.get(String(otherPartyId));
-        if (otherSocketId) {
-          io.to(otherSocketId).emit("call_ended", { callId });
-        }
+        const otherPartyId = isCallerSocket ? call.receiverId : call.callerId;
+        emitToUserSockets(io, onlineUsers, otherPartyId, "call_ended", { callId });
       }
     }
   });

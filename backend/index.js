@@ -9,6 +9,7 @@ const chatRoute = require("./routes/chatRoute");
 const statusRoute = require("./routes/statusRoute");
 const aiRoute = require("./routes/aiRoute");
 const initializeSocket = require("./services/socketService");
+const { corsOriginValidator } = require("./utils/corsConfig");
 
 dotenv.config();
 
@@ -27,7 +28,7 @@ app.use((req, res, next) => {
 });
 
 const corsOption = {
-  origin: process.env.FRONTEND_URL || "http://localhost:3000",
+  origin: corsOriginValidator,
   credentials: true,
 };
 

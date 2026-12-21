@@ -32,11 +32,18 @@ const formatDuration = (seconds) => {
 
 // Dedicated tile so each remote stream binds cleanly without re-creating video elements
 const RemoteParticipantTile = ({ peer, isAudioOnlyCall }) => {
-  const mediaRef = useRef(null);
+  const videoRef = useRef(null);
+  const audioRef = useRef(null);
 
   useEffect(() => {
-    if (mediaRef.current && peer?.stream) {
-      mediaRef.current.srcObject = peer.stream;
+    if (!peer?.stream) return;
+    if (videoRef.current) {
+      videoRef.current.srcObject = peer.stream;
+      videoRef.current.play?.().catch(() => {});
+    }
+    if (audioRef.current) {
+      audioRef.current.srcObject = peer.stream;
+      audioRef.current.play?.().catch(() => {});
     }
   }, [peer?.stream]);
 
@@ -46,10 +53,12 @@ const RemoteParticipantTile = ({ peer, isAudioOnlyCall }) => {
 
   return (
     <div className="relative rounded-2xl overflow-hidden bg-slate-900 border border-white/10 flex items-center justify-center min-h-[190px] sm:min-h-[230px]">
+      <audio ref={audioRef} autoPlay playsInline className="sr-only" />
       <video
-        ref={mediaRef}
+        ref={videoRef}
         autoPlay
         playsInline
+        muted
         className={`w-full h-full object-cover ${hasLiveVideo ? "block" : "hidden"}`}
       />
 
@@ -168,15 +177,67 @@ const GroupCallModal = ({ socket }) => {
   }, []);
 
   const acquireLocalMedia = useCallback(async (wantVideo) => {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: wantVideo ? { width: 640, height: 480 } : false,
-      audio: true,
-    });
-    localStreamRef.current = stream;
-    setLocalStream(stream);
-    setIsVideoEnabled(wantVideo);
-    setIsAudioEnabled(true);
-    return stream;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      toast.warning(
+        "Camera/mic unavailable on insecure HTTP. Joining group call in listen-only mode.",
+      );
+      setIsVideoEnabled(false);
+      setIsAudioEnabled(false);
+      return null;
+    }
+
+    if (wantVideo) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: "user",
+            width: { ideal: 640 },
+            height: { ideal: 480 },
+          },
+          audio: true,
+        });
+        localStreamRef.current = stream;
+        setLocalStream(stream);
+        setIsVideoEnabled(true);
+        setIsAudioEnabled(true);
+        return stream;
+      } catch {
+        try {
+          const audioOnly = await navigator.mediaDevices.getUserMedia({
+            video: false,
+            audio: true,
+          });
+          toast.info("Camera unavailable — joined group call with microphone only.");
+          localStreamRef.current = audioOnly;
+          setLocalStream(audioOnly);
+          setIsVideoEnabled(false);
+          setIsAudioEnabled(true);
+          return audioOnly;
+        } catch {
+          toast.warning("Microphone/camera unavailable — joined in listen-only mode.");
+          setIsVideoEnabled(false);
+          setIsAudioEnabled(false);
+          return null;
+        }
+      }
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: false,
+        audio: true,
+      });
+      localStreamRef.current = stream;
+      setLocalStream(stream);
+      setIsVideoEnabled(false);
+      setIsAudioEnabled(true);
+      return stream;
+    } catch {
+      toast.warning("Microphone unavailable — joined in listen-only mode.");
+      setIsVideoEnabled(false);
+      setIsAudioEnabled(false);
+      return null;
+    }
   }, []);
 
   const closePeerConnection = useCallback((peerUserId) => {
@@ -266,7 +327,8 @@ const GroupCallModal = ({ socket }) => {
       // Attach active tracks (using screen share video track if currently sharing)
       const camStream = localStreamRef.current;
       const activeScreenTrack = screenStreamRef.current?.getVideoTracks()?.[0];
-      if (camStream) {
+      const wantVideo = activeCallRef.current?.callType === "video";
+      if (camStream && camStream.getTracks().length > 0) {
         camStream.getTracks().forEach((track) => {
           if (track.kind === "video" && activeScreenTrack) {
             pc.addTrack(activeScreenTrack, screenStreamRef.current);
@@ -274,6 +336,14 @@ const GroupCallModal = ({ socket }) => {
             pc.addTrack(track, camStream);
           }
         });
+        if (wantVideo && camStream.getVideoTracks().length === 0) {
+          pc.addTransceiver("video", { direction: "recvonly" });
+        }
+      } else {
+        pc.addTransceiver("audio", { direction: "recvonly" });
+        if (wantVideo) {
+          pc.addTransceiver("video", { direction: "recvonly" });
+        }
       }
 
       pc.onicecandidate = (event) => {
